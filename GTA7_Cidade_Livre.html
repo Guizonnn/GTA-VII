@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GTA 7 — Cidade Livre</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;color:#fff;font-family:Arial,Helvetica,sans-serif}
+canvas{display:block;width:100vw;height:100vh;background:#263b35}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #000}
+.panel{background:linear-gradient(135deg,#111d,#222b);border:1px solid #ffffff28;border-radius:12px;padding:10px 14px;backdrop-filter:blur(8px)}
+#brand{position:absolute;top:18px;left:18px;font-weight:900;font-size:22px;letter-spacing:1px}
+#brand span{color:#71e58c}
+#stats{position:absolute;top:60px;left:18px;min-width:170px;font-size:13px;line-height:1.8}
+#mission{position:absolute;top:18px;right:18px;width:min(310px,45vw);font-size:13px}
+#mission b{color:#8df5a3;display:block;font-size:15px;margin-bottom:5px}
+#wanted{font-size:20px;letter-spacing:3px;color:#ffdf59;margin-top:5px}
+#help{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);font-size:12px;color:#eee;background:#0009;padding:9px 14px;border-radius:20px;white-space:nowrap}
+#toast{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%);font-size:20px;font-weight:bold;background:#101b;padding:14px 22px;border-radius:12px;opacity:0;transition:opacity .25s;text-align:center}
+#start{position:fixed;inset:0;background:linear-gradient(#06120bdc,#06120bf0),radial-gradient(circle at 50% 35%,#477a53,#101b19);display:flex;align-items:center;justify-content:center;z-index:5}
+#start .box{width:min(560px,90vw);padding:30px;text-align:center;background:#101b;border:1px solid #ffffff30;border-radius:20px;box-shadow:0 20px 80px #0009}
+h1{font-size:clamp(38px,8vw,68px);margin:0;line-height:1;letter-spacing:-3px}h1 span{color:#78ee91}
+#start p{color:#d0d8d1;line-height:1.55}
+button{pointer-events:auto;border:0;border-radius:10px;background:#72e58d;color:#102016;font-weight:900;padding:13px 24px;font-size:15px;cursor:pointer}
+#mobile{display:none;position:fixed;bottom:22px;left:16px;right:16px;justify-content:space-between;pointer-events:none}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px;gap:5px;pointer-events:auto}
+.pad button,.actions button{padding:0;background:#111c;color:#fff;border:1px solid #ffffff55;font-size:18px;touch-action:none}
+.pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}
+.actions{display:flex;flex-direction:column;gap:8px;pointer-events:auto}.actions button{padding:10px 13px;font-size:12px}
+@media(max-width:800px){#mobile{display:flex}#help{bottom:145px;font-size:10px}#mission{top:12px;right:10px;width:190px;font-size:11px}#brand{top:12px;left:10px;font-size:18px}#stats{top:42px;left:10px;font-size:11px;padding:7px 10px} }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="brand">GTA <span>7</span> <small style="font-size:10px;color:#ddd">CIDADE LIVRE</small></div>
+ <div id="stats" class="panel">DINHEIRO: <b id="money">$ 500</b><br>VEÍCULO: <b id="vehicle">A pé</b><br>PROCURADO: <div id="wanted">☆☆☆☆☆</div></div>
+ <div id="mission" class="panel"><b>MISSÃO: PRIMEIRO CORRE</b><span id="missionText">Encontre o marcador verde no centro da cidade e entre na área.</span><br><span style="color:#aab">Objetivo: <strong id="objective">chegue ao ponto</strong></span></div>
+ <div id="toast"></div>
+ <div id="help">WASD / Setas: mover e dirigir · E: entrar/sair do carro · Shift: correr · Espaço: freio</div>
+</div>
+<div id="mobile">
+ <div class="pad">
+  <button class="up" data-key="w">▲</button><button class="left" data-key="a">◀</button><button class="down" data-key="s">▼</button><button class="right" data-key="d">▶</button>
+ </div>
+ <div class="actions"><button data-key="e">ENTRAR / SAIR</button><button data-key="shift">CORRER</button></div>
+</div>
+<div id="start"><div class="box">
+ <h1>GTA <span>7</span></h1><p style="font-weight:bold;letter-spacing:3px;color:#8df5a3">CIDADE LIVRE</p>
+ <p>Explore uma cidade aberta, dirija pelas ruas, complete missões e fuja das viaturas. Este é um protótipo original de fã, feito em HTML e inspirado no estilo sandbox de mundo aberto.</p>
+ <p><b>Como jogar:</b> use WASD ou as setas para andar. Chegue perto de um carro e aperte E para dirigir. Siga o marcador verde para iniciar sua primeira missão.</p>
+ <button id="play">ENTRAR NA CIDADE</button>
+</div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,cam={x:0,y:0},keys={},last=0,toastTimer=0,started=false;
+function resize(){W=canvas.width=innerWidth*devicePixelRatio;H=canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);W=innerWidth;H=innerHeight}
+addEventListener('resize',resize);resize();
+const world={w:2400,h:1800,block:240,road:86};
+const player={x:330,y:330,a:0,speed:0,money:500,inCar:-1};
+const cars=[
+{x:390,y:330,a:0,color:'#e5b94b',name:'Sedan',speed:0},
+{x:760,y:550,a:1.2,color:'#d94f4f',name:'Esportivo',speed:0},
+{x:1260,y:320,a:Math.PI,color:'#56a9db',name:'Cupê',speed:0},
+{x:1700,y:1050,a:-.5,color:'#a78bd9',name:'SUV',speed:0},
+{x:500,y:1300,a:0,color:'#e6e6e6',name:'Compacto',speed:0}
+];
+const buildings=[];
+for(let x=0;x<world.w;x+=world.block)for(let y=0;y<world.h;y+=world.block){
+ let pad=world.road/2+13, bx=x+pad,by=y+pad,bw=world.block-world.road-26,bh=world.block-world.road-26;
+ if(bx+bw<world.w&&by+bh<world.h) buildings.push({x:bx,y:by,w:bw,h:bh,c:['#56635d','#6c6559','#5c6874','#786b61','#4e625d'][(x/240+y/240)%5|0]});
+}
+const mission={stage:0,x:1150,y:850,active:false};
+const police=[{x:2000,y:400,a:2,s:0},{x:2100,y:1200,a:3,s:0}];
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function showToast(t){$('toast').textContent=t;$('toast').style.opacity=1;toastTimer=2.2}
+function pos(){return player.inCar>=0?cars[player.inCar]:player}
+function nearCar(){let p=pos(),best=-1,bd=60;cars.forEach((c,i)=>{if(i!==player.inCar){let d=dist(p,c);if(d<bd){bd=d;best=i}}});return best}
+function interact(){
+ if(player.inCar>=0){let c=cars[player.inCar];player.x=c.x+Math.cos(c.a+1.5)*35;player.y=c.y+Math.sin(c.a+1.5)*35;player.inCar=-1;player.speed=0;showToast('Você saiu do veículo');return}
+ let i=nearCar();if(i>=0){player.inCar=i;showToast('Você entrou no '+cars[i].name);return}
+ showToast('Chegue mais perto de um veículo');
+}
+function update(dt){
+ const p=pos(), driving=player.inCar>=0;
+ let dx=0,dy=0;
+ if(driving){
+  let c=cars[player.inCar],acc=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);
+  c.speed+=acc*dt*250;c.speed*=Math.pow(keys.space?.88:.985,dt*60);c.speed=clamp(c.speed,-150,260);
+  let turn=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+  c.a+=turn*dt*(1.8+Math.abs(c.speed)/110)*Math.sign(c.speed||1);
+  c.x+=Math.cos(c.a)*c.speed*dt;c.y+=Math.sin(c.a)*c.speed*dt;
+  c.x=clamp(c.x,30,world.w-30);c.y=clamp(c.y,30,world.h-30);
+  player.x=c.x;player.y=c.y;
+ }else{
+  let vx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+  let vy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+  let l=Math.hypot(vx,vy)||1,s=keys.shift?245:150;
+  dx=vx/l*s*dt;dy=vy/l*s*dt;
+  player.x=clamp(player.x+dx,20,world.w-20);player.y=clamp(player.y+dy,20,world.h-20);
+  if(vx||vy)player.a=Math.atan2(vy,vx);
+ }
+ // Stylized city collision: buildings gently block the player/car.
+ let q=pos();for(const b of buildings){if(q.x>b.x-16&&q.x<b.x+b.w+16&&q.y>b.y-16&&q.y<b.y+b.h+16){
+  if(driving){cars[player.inCar].speed*=-.22;cars[player.inCar].x-=Math.cos(cars[player.inCar].a)*cars[player.inCar].speed*dt*2;cars[player.inCar].y-=Math.sin(cars[player.inCar].a)*cars[player.inCar].speed*dt*2}
+  else{player.x-=dx;player.y-=dy}
+ }}
+ // Mission progress
+ if(!mission.active&&dist(q,mission)<65){mission.active=true;mission.stage=1;mission.x=1900;mission.y=1400;showToast('Missão iniciada! Pegue o pacote.')}
+ else if(mission.active&&mission.stage===1&&dist(q,mission)<75){mission.stage=2;mission.x=500;mission.y=1450;player.money+=350;showToast('Pacote coletado! +$350. Vá até o destino.')}
+ else if(mission.active&&mission.stage===2&&dist(q,mission)<75){mission.active=false;mission.stage=0;mission.x=1150;mission.y=850;player.money+=650;showToast('Missão concluída! +$650');}
+ // Wanted level is playful and triggered by fast driving near patrols.
+ if(driving&&Math.abs(cars[player.inCar].speed)>205&&police.some(c=>dist(c,q)<240)) wanted=Math.min(5,wanted+dt*.08);
+ wanted=Math.max(0,wanted-dt*.012);
+ police.forEach((c,i)=>{if(wanted>.3){let a=Math.atan2(q.y-c.y,q.x-c.x);c.a=a;c.s=100+wanted*18;c.x+=Math.cos(a)*c.s*dt;c.y+=Math.sin(a)*c.s*dt;}});
+ cam.x=clamp(q.x-W/2,0,world.w-W);cam.y=clamp(q.y-H/2,0,world.h-H);
+ $('money').textContent='$ '+player.money.toLocaleString('pt-BR');$('vehicle').textContent=driving?cars[player.inCar].name:'A pé';
+ $('wanted').textContent='★'.repeat(Math.ceil(wanted))+'☆'.repeat(5-Math.ceil(wanted));
+ $('missionText').textContent=mission.active?(mission.stage===1?'Pegue o pacote no marcador verde.':'Leve o pacote até o destino.'):'Encontre o marcador verde no centro da cidade e entre na área.';
+ $('objective').textContent=mission.active?(mission.stage===1?'pegue o pacote':'entregue o pacote'):'chegue ao ponto';
+}
+let wanted=0;
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.save();ctx.translate(-cam.x,-cam.y);
+ ctx.fillStyle='#365044';ctx.fillRect(0,0,world.w,world.h);
+ // Roads
+ ctx.fillStyle='#303638';
+ for(let x=0;x<world.w;x+=world.block){ctx.fillRect(x-world.road/2,0,world.road,world.h)}
+ for(let y=0;y<world.h;y+=world.block){ctx.fillRect(0,y-world.road/2,world.w,world.road)}
+ ctx.strokeStyle='#b6b59a';ctx.lineWidth=2;ctx.setLineDash([18,18]);
+ for(let x=0;x<world.w;x+=world.block){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,world.h);ctx.stroke()}
+ for(let y=0;y<world.h;y+=world.block){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(world.w,y);ctx.stroke()}ctx.setLineDash([]);
+ // Parks and building blocks
+ buildings.forEach((b,i)=>{ctx.fillStyle='#0004';ctx.fillRect(b.x+7,b.y+9,b.w,b.h);ctx.fillStyle=b.c;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#ffffff12';ctx.fillRect(b.x+9,b.y+9,b.w-18,7);
+  ctx.fillStyle='#d7d3b2';for(let xx=b.x+20;xx<b.x+b.w-10;xx+=35)for(let yy=b.y+28;yy<b.y+b.h-10;yy+=35)ctx.fillRect(xx,yy,10,8);
+ });
+ // Mission marker
+ ctx.beginPath();ctx.arc(mission.x,mission.y,24+Math.sin(Date.now()/180)*5,0,Math.PI*2);ctx.fillStyle='#70f28b55';ctx.fill();ctx.beginPath();ctx.arc(mission.x,mission.y,12,0,Math.PI*2);ctx.fillStyle='#8dff9f';ctx.fill();ctx.fillStyle='#102';ctx.font='bold 15px Arial';ctx.textAlign='center';ctx.fillText('!',mission.x,mission.y+5);
+ // Cars
+ cars.forEach((c,i)=>{ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);ctx.fillStyle='#0007';ctx.fillRect(-22,-12,50,30);ctx.fillStyle=c.color;roundRect(-25,-15,50,30,7);ctx.fill();ctx.fillStyle='#18272c';ctx.fillRect(-8,-11,18,22);ctx.fillStyle='#eee';ctx.fillRect(18,-10,5,6);ctx.fillRect(18,5,5,6);if(player.inCar===i){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(-28,-18,56,36)}ctx.restore()});
+ // Police
+ police.forEach(c=>{ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);ctx.fillStyle='#172c43';roundRect(-24,-14,48,28,6);ctx.fill();ctx.fillStyle='#dfeaf2';ctx.fillRect(-7,-11,17,22);ctx.fillStyle='#f34';ctx.fillRect(-5,-17,9,5);ctx.fillStyle='#39c8ff';ctx.fillRect(5,-17,9,5);ctx.restore()});
+ // Player on foot
+ if(player.inCar<0){ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.a);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,8,12,8,0,0,7);ctx.fill();ctx.fillStyle='#f2c49a';ctx.beginPath();ctx.arc(0,-5,7,0,7);ctx.fill();ctx.fillStyle='#4da7dc';ctx.fillRect(-7,1,14,15);ctx.fillStyle='#202b36';ctx.fillRect(-7,14,5,7);ctx.fillRect(2,14,5,7);ctx.restore()}
+ ctx.restore();
+ // minimap
+ const mw=150,mh=112,mx=W-170,my=H-132;ctx.fillStyle='#08110fdd';ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle='#ffffff55';ctx.strokeRect(mx,my,mw,mh);
+ ctx.save();ctx.beginPath();ctx.rect(mx,my,mw,mh);ctx.clip();
+ const sx=mw/world.w,sy=mh/world.h;ctx.fillStyle='#64766b';buildings.forEach(b=>ctx.fillRect(mx+b.x*sx,my+b.y*sy,b.w*sx,b.h*sy));
+ ctx.fillStyle='#8dff9f';ctx.beginPath();ctx.arc(mx+mission.x*sx,my+mission.y*sy,4,0,7);ctx.fill();
+ const p=pos();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(mx+p.x*sx,my+p.y*sy,4,0,7);ctx.fill();
+ police.forEach(c=>{ctx.fillStyle='#ff5555';ctx.fillRect(mx+c.x*sx-2,my+c.y*sy-2,4,4)});ctx.restore();
+ ctx.fillStyle='#fff';ctx.font='11px Arial';ctx.fillText('MAPA',mx+7,my+13);
+}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function loop(t){let dt=Math.min(.035,(t-last)/1000||0);last=t;if(started){update(dt);draw()}if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').style.opacity=0}requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();keys[k]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();if(k==='e'&&!e.repeat&&started)interact()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();if(k==='e')interact();else keys[k]=true});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+$('play').onclick=()=>{$('start').style.display='none';started=true;showToast('Bem-vindo à Cidade Livre!')};
+})();
+</script>
+</body>
+</html>
