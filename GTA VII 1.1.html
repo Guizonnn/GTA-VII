@@ -1,0 +1,675 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GTA 7 — Cidade Livre 2.0</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#111;color:white;font-family:Arial}
+#game{position:fixed;inset:0}
+#hud{position:fixed;inset:0;pointer-events:none}
+.panel{background:#091112d9;border:1px solid #ffffff30;border-radius:12px;padding:12px;backdrop-filter:blur(10px)}
+#brand{position:absolute;top:18px;left:20px;font-size:23px;font-weight:900}
+#brand span{color:#76f0a0}
+#stats{position:absolute;top:65px;left:20px;font-size:12px;line-height:2}
+#mission{position:absolute;top:18px;right:20px;width:300px;font-size:12px}
+#mission strong{display:block;color:#76f0a0;margin-bottom:7px}
+#character{position:absolute;bottom:20px;left:20px;font-size:12px}
+#character b{display:block;color:#76f0a0;font-size:15px}
+#help{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:#000b;padding:10px;border-radius:20px;font-size:11px;white-space:nowrap}
+#toast{position:absolute;top:25%;left:50%;transform:translateX(-50%);background:#081311;padding:15px;border-radius:12px;opacity:0}
+#start,#pause{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#315b48,#071010);z-index:5}
+#pause{display:none;background:#000b}
+.box{width:min(600px,92vw);padding:30px;text-align:center;background:#0b1515;border:1px solid #ffffff30;border-radius:20px}
+h1{font-size:65px;margin:0}
+h1 span{color:#76f0a0}
+p{color:#cbd6d1;line-height:1.6}
+button{border:0;border-radius:9px;background:#76f0a0;color:#102016;font-weight:bold;padding:13px 22px;cursor:pointer}
+#map{position:absolute;right:20px;bottom:20px;width:155px;height:115px;background:#152522;border:1px solid #ffffff50;border-radius:10px}
+@media(max-width:700px){
+ #mission{width:180px;right:8px;top:8px;font-size:10px}
+ #stats{left:8px;top:55px;font-size:10px}
+ #brand{left:8px;top:8px;font-size:18px}
+ #help{font-size:9px;bottom:140px}
+ #map{width:110px;height:85px;right:8px;bottom:8px}
+ #character{bottom:105px;left:8px}
+}
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud">
+ <div id="brand">GTA <span>7</span></div>
+
+ <div id="stats" class="panel">
+ DINHEIRO: <b id="money">R$ 2.500</b><br>
+ LOCAL: <b id="district">Centro</b><br>
+ VEÍCULO: <b id="vehicle">A pé</b>
+ </div>
+
+ <div id="mission" class="panel">
+ <strong id="missionTitle">CAPÍTULO 1 — O ENCONTRO</strong>
+ <span id="missionText">Encontre Rafael na praça central.</span>
+ <p>OBJETIVO: <b id="objective">Encontrar Rafael</b></p>
+ </div>
+
+ <div id="character" class="panel">
+ <b id="charName">Guilherme</b>
+ <span id="charRole">O estrategista do grupo</span>
+ </div>
+
+ <canvas id="map" width="310" height="230"></canvas>
+ <div id="help">WASD mover · Mouse olhar · E interagir · 1, 2, 3 trocar personagem · Shift correr · ESC pausar</div>
+ <div id="toast"></div>
+</div>
+
+<div id="start">
+ <div class="box">
+ <h1>GTA <span>7</span></h1>
+ <p style="color:#76f0a0;letter-spacing:4px">CIDADE LIVRE 2.0</p>
+ <p>Três protagonistas, uma história e uma cidade enorme para explorar. Descubra o centro, os bairros e a praia.</p>
+ <p>WASD para andar, mouse para olhar, E para interagir e entrar nos carros. Use 1, 2 e 3 para trocar de personagem.</p>
+ <button id="play">ENTRAR NA CIDADE</button>
+ </div>
+</div>
+
+<div id="pause">
+ <div class="box">
+ <h1 style="font-size:40px">JOGO PAUSADO</h1>
+ <button id="resume">CONTINUAR</button>
+ <button onclick="location.reload()">RECOMEÇAR</button>
+ </div>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bc4d1);
+scene.fog=new THREE.Fog(0x9bc4d1,100,650);
+
+const camera=new THREE.PerspectiveCamera(
+65,innerWidth/innerHeight,.1,1200
+);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+document.getElementById('game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xd9efff,0x52604b,2));
+
+const sun=new THREE.DirectionalLight(0xfff0d6,2.3);
+sun.position.set(-100,180,80);
+sun.castShadow=true;
+scene.add(sun);
+
+const material=c=>new THREE.MeshStandardMaterial({color:c});
+
+function box(w,h,d,color,x,y,z){
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),material(color)
+ );
+ mesh.position.set(x,y,z);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+ scene.add(mesh);
+ return mesh;
+}
+
+// TERRENO
+box(1100,.2,1100,0x64865e,0,-.2,0);
+
+// RUAS
+for(let x=-420;x<=420;x+=100){
+ box(18,.15,900,0x343b40,x,0,0);
+}
+for(let z=-420;z<=420;z+=100){
+ box(900,.15,18,0x343b40,0,0,z);
+}
+
+// PRAIA E MAR
+box(260,.2,190,0xd7c18d,340,0,300);
+box(280,2,210,0x287f9b,340,-1.2,440);
+
+// PRÉDIOS
+const colors=[
+ 0x8b9690,0xb2a18b,0x778895,
+ 0x9b8e82,0x687d78,0xc0b8a6
+];
+
+for(let x=-380;x<=380;x+=100){
+ for(let z=-380;z<=380;z+=100){
+
+  if(x>220&&z>180)continue;
+  if(Math.abs(x)<65&&Math.abs(z)<65)continue;
+
+  const w=30+Math.random()*27;
+  const d=30+Math.random()*27;
+  const h=12+Math.random()*58;
+
+  box(
+   w,h,d,
+   colors[Math.floor(Math.random()*colors.length)],
+   x,h/2,z
+  );
+ }
+}
+
+// ÁRVORES
+for(let i=0;i<32;i++){
+ const x=250+Math.random()*180;
+ const z=210+Math.random()*140;
+
+ box(2,9,2,0x755039,x,4.5,z);
+
+ const crown=new THREE.Mesh(
+  new THREE.ConeGeometry(5,13,8),
+  material(0x34764a)
+ );
+ crown.position.set(x,13,z);
+ scene.add(crown);
+}
+
+// VEÍCULOS
+function makeCar(x,z,color,name){
+ const group=new THREE.Group();
+
+ const body=new THREE.Mesh(
+  new THREE.BoxGeometry(5,1.5,9),
+  material(color)
+ );
+ body.position.y=1.25;
+ group.add(body);
+
+ const cabin=new THREE.Mesh(
+  new THREE.BoxGeometry(4.1,1.35,4.3),
+  material(0x263c48)
+ );
+ cabin.position.set(0,2.45,-.4);
+ group.add(cabin);
+
+ for(const xx of [-2.6,2.6]){
+  for(const zz of [-2.8,2.8]){
+   const wheel=new THREE.Mesh(
+    new THREE.CylinderGeometry(.85,.85,.45,12),
+    material(0x17191b)
+   );
+   wheel.rotation.z=Math.PI/2;
+   wheel.position.set(xx,.8,zz);
+   group.add(wheel);
+  }
+ }
+
+ group.position.set(x,0,z);
+ scene.add(group);
+
+ return {group,name,speed:0,occupied:false};
+}
+
+const cars=[
+ makeCar(12,12,0xd7ad43,'Sedan'),
+ makeCar(-110,110,0xc84c4c,'Esportivo'),
+ makeCar(210,-90,0x4c9fce,'Cupê'),
+ makeCar(330,250,0x8b75b5,'SUV'),
+ makeCar(-210,-190,0xe2e2df,'Compacto'),
+ makeCar(110,310,0x4e8068,'Picape')
+];
+
+// PERSONAGENS
+const people=[
+ {name:'Guilherme',role:'O estrategista do grupo',color:0x328ec2},
+ {name:'Rafael',role:'O piloto do grupo',color:0xd47b3d},
+ {name:'Tabita',role:'A investigadora do grupo',color:0xb875b8}
+];
+
+function makePerson(p,x,z){
+ const group=new THREE.Group();
+
+ const torso=new THREE.Mesh(
+  new THREE.CapsuleGeometry(1.05,2.2,4,8),
+  material(p.color)
+ );
+ torso.position.y=2.35;
+ group.add(torso);
+
+ const head=new THREE.Mesh(
+  new THREE.SphereGeometry(.78,12,10),
+  material(0xd5a783)
+ );
+ head.position.y=4.25;
+ group.add(head);
+
+ const legs=material(0x252c34);
+
+ for(const x of [-.48,.48]){
+  const leg=new THREE.Mesh(
+   new THREE.BoxGeometry(.48,1.5,.55),legs
+  );
+  leg.position.set(x,.8,0);
+  group.add(leg);
+ }
+
+ group.position.set(x,0,z);
+ scene.add(group);
+ p.group=group;
+}
+
+makePerson(people[0],0,0);
+makePerson(people[1],-12,5);
+makePerson(people[2],10,5);
+
+let active=0;
+let player=people[0];
+let inCar=null;
+
+// MISSÕES CONECTADAS
+const missions=[
+ {
+  x:0,z:0,
+  title:'CAPÍTULO 1 — O ENCONTRO',
+  text:'Vá até a praça central e encontre Rafael.',
+  objective:'Encontrar Rafael',
+  who:0
+ },
+ {
+  x:-110,z:110,
+  title:'CAPÍTULO 2 — UMA CARONA',
+  text:'Rafael precisa de ajuda. Chegue ao carro esportivo.',
+  objective:'Chegar até o carro',
+  who:1
+ },
+ {
+  x:340,z:260,
+  title:'CAPÍTULO 3 — PISTAS NA PRAIA',
+  text:'Troque para Tabita e investigue a praia.',
+  objective:'Investigar a praia',
+  who:2
+ },
+ {
+  x:0,z:-200,
+  title:'CAPÍTULO 4 — O PLANO',
+  text:'Reúna o grupo no centro.',
+  objective:'Reunir os protagonistas',
+  who:0
+ }
+];
+
+let missionIndex=0;
+let money=2500;
+let started=false;
+let paused=false;
+let yaw=0;
+let pitch=.22;
+let toastTime=0;
+const keys={};
+
+const marker=new THREE.Group();
+
+const ring=new THREE.Mesh(
+ new THREE.TorusGeometry(5,.45,8,32),
+ new THREE.MeshBasicMaterial({color:0x65ff91})
+);
+ring.rotation.x=Math.PI/2;
+ring.position.y=.25;
+marker.add(ring);
+
+const beam=new THREE.Mesh(
+ new THREE.CylinderGeometry(.35,.35,9,12),
+ new THREE.MeshBasicMaterial({
+  color:0x65ff91,
+  transparent:true,
+  opacity:.22
+ })
+);
+beam.position.y=4.5;
+marker.add(beam);
+scene.add(marker);
+
+function updateMission(){
+ const m=missions[missionIndex];
+ marker.position.set(m.x,0,m.z);
+
+ $('missionTitle').textContent=m.title;
+ $('missionText').textContent=m.text;
+ $('objective').textContent=m.objective;
+}
+updateMission();
+
+function notify(t){
+ $('toast').textContent=t;
+ $('toast').style.opacity=1;
+ toastTime=2.5;
+}
+
+function updateHUD(){
+ $('money').textContent='R$ '+money.toLocaleString('pt-BR');
+ $('charName').textContent=player.name;
+ $('charRole').textContent=player.role;
+ $('vehicle').textContent=inCar?inCar.name:'A pé';
+}
+
+function switchCharacter(i){
+ if(inCar){
+  notify('Saia do veículo antes de trocar.');
+  return;
+ }
+ if(i===active)return;
+
+ people[active].group.visible=false;
+ active=i;
+ player=people[i];
+ player.group.visible=true;
+
+ updateHUD();
+ notify('Personagem: '+player.name);
+}
+
+people.forEach((p,i)=>{
+ p.group.visible=i===0;
+});
+
+function interact(){
+ if(inCar){
+  inCar.occupied=false;
+  player.group.position.copy(inCar.group.position);
+  player.group.position.x+=4;
+  player.group.visible=true;
+  inCar=null;
+  updateHUD();
+  notify('Você saiu do veículo.');
+  return;
+ }
+
+ let nearest=null;
+ let bd=13;
+
+ for(const c of cars){
+  const d=c.group.position.distanceTo(player.group.position);
+  if(d<bd&&!c.occupied){
+   nearest=c;
+   bd=d;
+  }
+ }
+
+ if(nearest){
+  inCar=nearest;
+  nearest.occupied=true;
+  player.group.visible=false;
+  updateHUD();
+  notify('Você entrou no '+nearest.name);
+  return;
+ }
+
+ const m=missions[missionIndex];
+ const target=new THREE.Vector3(m.x,0,m.z);
+
+ if(player.group.position.distanceTo(target)<20){
+
+  if(missionIndex===1&&active!==1){
+   notify('Troque para Rafael.');
+   return;
+  }
+
+  if(missionIndex===2&&active!==2){
+   notify('Troque para Tabita.');
+   return;
+  }
+
+  if(missionIndex===3&&active!==0){
+   notify('Guilherme precisa reunir o grupo.');
+   return;
+  }
+
+  money+=missionIndex===3?1200:500;
+  missionIndex=(missionIndex+1)%missions.length;
+
+  updateMission();
+  updateHUD();
+
+  notify('Missão concluída! Recompensa recebida.');
+  return;
+ }
+
+ notify('Aproxime-se de um veículo ou marcador.');
+}
+
+function districtAt(p){
+ if(p.x>210&&p.z>170)return 'Praia';
+ if(p.x<-180&&p.z>100)return 'Bairro Sul';
+ if(p.x>150&&p.z<0)return 'Zona Comercial';
+ if(p.z<-180)return 'Bairro Norte';
+ return 'Centro';
+}
+
+function clamp(v,a,b){
+ return Math.max(a,Math.min(b,v));
+}
+
+let last=0;
+
+function animate(t){
+ requestAnimationFrame(animate);
+
+ if(!started||paused){
+  renderer.render(scene,camera);
+  return;
+ }
+
+ const dt=Math.min(.04,(t-last)/1000||0);
+ last=t;
+
+ const obj=inCar?inCar.group.position:player.group.position;
+
+ // DIRIGIR
+ if(inCar){
+
+  const accel=
+   (keys.w||keys.arrowup?1:0)-
+   (keys.s||keys.arrowdown?1:0);
+
+  inCar.speed+=accel*dt*28;
+  inCar.speed*=Math.pow(.985,dt*60);
+  inCar.speed=clamp(inCar.speed,-18,42);
+
+  const turn=
+   (keys.d||keys.arrowright?1:0)-
+   (keys.a||keys.arrowleft?1:0);
+
+  inCar.group.rotation.y-=
+   turn*dt*(1.5+Math.abs(inCar.speed)*.035)*
+   Math.sign(inCar.speed||1);
+
+  inCar.group.position.x+=
+   Math.sin(inCar.group.rotation.y)*inCar.speed*dt;
+
+  inCar.group.position.z+=
+   Math.cos(inCar.group.rotation.y)*inCar.speed*dt;
+
+  inCar.group.position.x=clamp(inCar.group.position.x,-460,460);
+  inCar.group.position.z=clamp(inCar.group.position.z,-460,460);
+
+  player.group.position.copy(inCar.group.position);
+
+ }else{
+
+  const forward=
+   (keys.w||keys.arrowup?1:0)-
+   (keys.s||keys.arrowdown?1:0);
+
+  const side=
+   (keys.d||keys.arrowright?1:0)-
+   (keys.a||keys.arrowleft?1:0);
+
+  const len=Math.hypot(forward,side)||1;
+  const speed=keys.shift?22:13;
+
+  const moveX=
+   (Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed*dt/len;
+
+  const moveZ=
+   (Math.cos(yaw)*forward-Math.sin(yaw)*side)*speed*dt/len;
+
+  player.group.position.x=clamp(
+   player.group.position.x+moveX,-460,460
+  );
+
+  player.group.position.z=clamp(
+   player.group.position.z+moveZ,-460,460
+  );
+
+  if(forward||side){
+   player.group.rotation.y=Math.atan2(moveX,moveZ);
+  }
+ }
+
+ // CÂMERA 3D
+ const desired=new THREE.Vector3(
+  obj.x-Math.sin(yaw)*15,
+  8+pitch*8,
+  obj.z-Math.cos(yaw)*15
+ );
+
+ camera.position.lerp(desired,.12);
+ camera.lookAt(obj.x,2.3,obj.z);
+
+ marker.rotation.y+=dt*.8;
+ ring.rotation.z+=dt*.7;
+
+ // MAPA
+ const m=missions[missionIndex];
+ const mc=$('map').getContext('2d');
+
+ mc.clearRect(0,0,310,230);
+ mc.fillStyle='#182a27';
+ mc.fillRect(0,0,310,230);
+
+ mc.strokeStyle='#77877e';
+ mc.lineWidth=5;
+
+ for(let x=0;x<310;x+=31){
+  mc.beginPath();
+  mc.moveTo(x,0);
+  mc.lineTo(x,230);
+  mc.stroke();
+ }
+
+ for(let y=0;y<230;y+=31){
+  mc.beginPath();
+  mc.moveTo(0,y);
+  mc.lineTo(310,y);
+  mc.stroke();
+ }
+
+ mc.fillStyle='#2b819b';
+ mc.fillRect(245,195,65,35);
+
+ mc.fillStyle='#65ff91';
+ mc.beginPath();
+ mc.arc(
+  155+(m.x-obj.x)*.22,
+  115+(m.z-obj.z)*.22,
+  5,0,7
+ );
+ mc.fill();
+
+ mc.fillStyle='white';
+ mc.beginPath();
+ mc.arc(155,115,4,0,7);
+ mc.fill();
+
+ $('district').textContent=districtAt(obj);
+ updateHUD();
+
+ if(toastTime>0){
+  toastTime-=dt;
+  if(toastTime<=0)$('toast').style.opacity=0;
+ }
+
+ renderer.render(scene,camera);
+}
+
+// CONTROLES
+function start(){
+ started=true;
+ $('start').style.display='none';
+ notify('Bem-vindo à Cidade Livre 2.0!');
+}
+
+$('play').onclick=start;
+
+$('resume').onclick=()=>{
+ paused=false;
+ $('pause').style.display='none';
+};
+
+addEventListener('keydown',e=>{
+ const k=e.key.toLowerCase();
+ keys[k]=true;
+
+ if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))
+  e.preventDefault();
+
+ if(k==='e'&&!e.repeat&&started)interact();
+
+ if(['1','2','3'].includes(k)&&!e.repeat)
+  switchCharacter(Number(k)-1);
+
+ if(k==='escape'&&started){
+  paused=!paused;
+  $('pause').style.display=paused?'flex':'none';
+ }
+});
+
+addEventListener('keyup',e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+// MOUSE PARA OLHAR
+let mouseDown=false;
+let lastX=0,lastY=0;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+ mouseDown=true;
+ lastX=e.clientX;
+ lastY=e.clientY;
+ renderer.domElement.setPointerCapture(e.pointerId);
+});
+
+renderer.domElement.addEventListener('pointerup',()=>{
+ mouseDown=false;
+});
+
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(!mouseDown||!started)return;
+
+ yaw-=(e.clientX-lastX)*.004;
+ pitch=clamp(
+  pitch+(e.clientY-lastY)*.002,
+  -.05,.75
+ );
+
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+
+camera.position.set(0,10,-15);
+camera.lookAt(0,0,0);
+
+updateHUD();
+animate(0);
+</script>
+</body>
+</html>
